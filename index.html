@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>HDS Pro - Integrated Dashboard & Diagnostic</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@500;700&family=Inter:wght@300;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root { 
+            --bg: #0f1114; --card: #1e222a; --blue: #57e2ff; --red: #ff3e3e; 
+            --gray: #aab2bd; --green: #00ff88; --surface: #16191d; 
+            --accent: #57e2ff; --error: hsl(0, 100%, 65%); --text-dim: #8e949e; --success: #00ff88;
+            --safe-bottom: env(safe-area-inset-bottom);
+        }
+        
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; outline: none; }
+        body { 
+            background: var(--bg); color: white; font-family: 'Rajdhani', sans-serif; 
+            margin: 0; padding: 0; overflow: hidden; height: 100vh; width: 100vw;
+            user-select: none; -webkit-user-select: none;
+        }
+
+        /* --- INTRO SCREEN --- */
+        #intro-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--bg); z-index: 1000;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            opacity: 1; transition: opacity 0.8s ease-out;
+        }
+        .intro-logo { font-family: 'Orbitron', sans-serif; font-size: 32px; font-weight: bold; color: white; opacity: 0; animation: fadeIn 1.2s forwards 0.5s; letter-spacing: 4px; }
+        .intro-sub { font-size: 12px; color: var(--blue); opacity: 0; animation: fadeIn 0.8s forwards 1.5s; letter-spacing: 2px; margin-top: 5px; }
+        .loader { width: 140px; height: 2px; background: #222; margin-top: 30px; border-radius: 10px; overflow: hidden; position: relative;}
+        .loader-bar { width: 0%; height: 100%; background: var(--blue); position: absolute; animation: loadProg 2.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;}
+
+        @keyframes fadeIn { to { opacity: 1; } }
+        @keyframes loadProg { to { width: 100%; } }
+        @keyframes dropIn { to { opacity: 1; transform: translateY(0); } }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(-15px); } to { opacity: 1; transform: translateX(0); } }
+
+        /* --- LAYOUT SHARED --- */
+        #main-app { display: none; opacity: 0; transition: opacity 0.5s ease-in; height: 100vh; flex-direction: column; }
+        #main-app.show { display: flex; opacity: 1; }
+        .page { display: none; flex: 1; overflow-y: auto; padding: 12px; padding-bottom: calc(80px + var(--safe-bottom)); }
+        .page.active { display: block; animation: fadeIn 0.4s ease-out; }
+
+        /* --- DASHBOARD STYLES --- */
+        .top-bar { 
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 12px 15px; font-family: 'Orbitron', sans-serif; font-size: 11px; 
+            border-bottom: 1px solid #222; background: var(--surface);
+            padding-top: max(12px, env(safe-area-inset-top));
+        }
+        .main-container { display: flex; flex-direction: column; gap: 15px; margin-top: 5px; }
+        
+        .gauges-side { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .circular-gauge { 
+            aspect-ratio: 1/1; width: 100%; max-width: 160px; border: 4px solid #2a2f3a; border-radius: 50%; 
+            display: flex; flex-direction: column; align-items: center; justify-content: center; 
+            margin: 0 auto; background: radial-gradient(circle, #242933, #0f1114);
+            border-top-color: var(--blue); position: relative; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        
+        .data-side { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .tile { 
+            background: var(--card); border: 1px solid #323846; border-radius: 8px; 
+            padding: 12px 10px; display: flex; flex-direction: column; 
+            opacity: 0; transform: translateY(10px); animation: dropIn 0.4s forwards;
+            box-shadow: 2px 2px 10px rgba(0,0,0,0.2);
+        }
+        .tile-label { font-size: 9px; color: var(--gray); font-weight: bold; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;}
+        .tile-value { font-family: 'Orbitron', monospace; font-size: 20px; color: var(--blue); text-align: right; overflow: hidden; text-overflow: ellipsis; }
+        .peak-val { font-size: 9px; color: var(--red); text-align: right; font-family: 'Orbitron'; margin-top: 2px; opacity: 0.8; }
+        .unit { font-size: 9px; color: #555; text-align: right; margin-top: 2px; }
+
+        /* --- DIAGNOSTIC STYLES --- */
+        .diag-content { display: flex; flex-direction: column; height: 100%; gap: 15px; }
+        .list-area { position: relative; min-height: 200px; }
+        .section-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 2px; margin-bottom: 12px; border-left: 3px solid var(--accent); padding-left: 10px; }
+        .dtc-item { background: var(--surface); padding: 14px; border-radius: 10px; margin-bottom: 10px; display: flex; align-items: center; border: 1px solid #222; animation: slideIn 0.3s ease-out forwards; }
+        .dtc-item.fault { border-left: 4px solid var(--red); background: linear-gradient(90deg, #1d1414, var(--surface)); }
+        .dtc-number { font-family: 'Orbitron'; font-size: 22px; font-weight: 700; color: var(--error); min-width: 45px; text-align: center; margin-right: 15px; }
+        .dtc-name { font-size: 14px; font-weight: 700; color: #fff; margin-bottom: 2px; }
+        .dtc-hint { font-size: 11px; color: var(--text-dim); line-height: 1.3; }
+        
+        .sidebar { background: var(--card); padding: 15px; border-radius: 12px; margin-top: auto; border: 1px solid #333; }
+        .stat-group { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .stat-main { font-family: 'Orbitron'; font-size: 28px; font-weight: 700; color: var(--accent); }
+        .actions { display: flex; flex-direction: column; gap: 10px; }
+        
+        .btn { 
+            padding: 14px; border: none; border-radius: 8px; font-family: 'Orbitron'; 
+            font-size: 11px; font-weight: 700; cursor: pointer; text-align: center;
+            transition: transform 0.1s, opacity 0.2s;
+        }
+        .btn:active { transform: scale(0.97); opacity: 0.8; }
+        .btn-primary { background: var(--accent); color: #000; box-shadow: 0 4px 15px rgba(87,226,255,0.3); }
+        .btn-outline { background: transparent; border: 1px solid #444; color: var(--gray); }
+        .btn-outline.active { border-color: var(--error); color: var(--error); }
+
+        /* --- GRAPH PAGE --- */
+        .graph-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; background: var(--surface); padding: 12px; border-radius: 8px; border: 1px solid #222;}
+        #page-graph select { background: #252a33; color: white; border: 1px solid var(--blue); padding: 8px; font-family: 'Rajdhani'; font-weight: bold; font-size: 13px; border-radius: 6px; width: 140px; }
+        #main-graph { background: #000; width: 100%; height: 200px; display: block; border-radius: 4px; margin-bottom: 15px; }
+
+        /* --- NAVIGATION --- */
+        .bottom-nav { 
+            position: fixed; bottom: 0; left: 0; width: 100%; 
+            height: calc(65px + var(--safe-bottom)); display: flex; 
+            background: #111418; border-top: 1px solid #222; z-index: 100;
+            padding-bottom: var(--safe-bottom);
+        }
+        .bottom-nav a { 
+            flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; 
+            color: #555; text-decoration: none; font-weight: bold; font-size: 10px; 
+            font-family: 'Orbitron'; transition: 0.2s; gap: 5px;
+        }
+        .bottom-nav a.active { color: var(--blue); background: rgba(87,226,255,0.03); }
+        .bottom-nav a::before { content: ''; width: 20px; height: 2px; background: transparent; border-radius: 10px; transition: 0.2s; }
+        .bottom-nav a.active::before { background: var(--blue); box-shadow: 0 0 10px var(--blue); }
+
+        /* --- LOADING OVERLAY --- */
+        #loading-overlay { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,17,20,0.95); z-index: 50; justify-content: center; align-items: center; flex-direction: column; border-radius: 8px;}
+        .spinner { border: 3px solid #222; border-top: 3px solid var(--accent); border-radius: 50%; width: 40px; height: 40px; animation: spin 0.8s linear infinite; margin-bottom: 15px; }
+
+        /* --- RESPONSIVE / LANDSCAPE --- */
+        @media (min-width: 600px) {
+            .data-side { grid-template-columns: repeat(3, 1fr); }
+            .main-container { flex-direction: row; }
+            .gauges-side { flex: 1; }
+            .data-side { flex: 2; }
+        }
+        
+        @media (orientation: landscape) and (max-height: 500px) {
+            .page { padding-bottom: 70px; }
+            .main-container { flex-direction: row; align-items: center; }
+            .circular-gauge { max-width: 110px; }
+            .data-side { grid-template-columns: repeat(4, 1fr); }
+            .top-bar { padding: 5px 15px; }
+            #main-graph { height: 140px; }
+            .sidebar { padding: 10px; }
+            .actions { flex-direction: row; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="intro-screen">
+        <div class="intro-logo">HDS <span style="color:var(--blue)">PRO</span></div>
+        <div class="intro-sub">BY WHD.PROJECT</div>
+        <div class="loader"><div class="loader-bar"></div></div>
+        <div style="font-size:10px; color:#444; margin-top:15px; font-family:'Orbitron'; letter-spacing:1px;">ESTABLISHING LINK...</div>
+    </div>
+
+    <div id="main-app">
+        <div class="top-bar">
+            <div class="brand" style="font-family:'Orbitron'; color:var(--accent); font-weight: bold; font-size: 14px;">HDS <span style="color:white">PRO</span></div>
+            <div style="letter-spacing: 1px;"><span id="top-volt">0.0</span>V | <span id="status" style="color: var(--red);">OFFLINE</span></div>
+        </div>
+
+        <!-- DASHBOARD -->
+        <div id="page-dash" class="page active">
+            <div class="main-container">
+                <div class="gauges-side">
+                    <div class="circular-gauge">
+                        <span style="font-size:9px;color:var(--gray);font-weight:bold;">ENGINE</span>
+                        <span id="circle-rpm" style="font-size:24px;font-weight:bold;font-family:'Orbitron';color:white">0</span>
+                        <span style="font-size:8px;color:#444;margin-top:2px;">RPM</span>
+                    </div>
+                    <div class="circular-gauge">
+                        <span style="font-size:9px;color:var(--gray);font-weight:bold;">TPS DEG</span>
+                        <span id="circle-tps" style="font-size:24px;font-weight:bold;font-family:'Orbitron';color:var(--blue)">0.0</span>
+                        <span style="font-size:8px;color:#444;margin-top:2px;">DEGREE</span>
+                    </div>
+                </div>
+                <div class="data-side">
+                    <div class="tile" style="animation-delay:0.1s"><span class="tile-label">RPM</span><div class="tile-value" id="val-rpm">0</div><div class="peak-val">Max: <span id="max-rpm">0</span></div></div>
+                    <div class="tile" style="animation-delay:0.2s"><span class="tile-label">Inj Time</span><div class="tile-value" id="val-inj">0.00</div><span class="unit">ms</span></div>
+                    <div class="tile" style="animation-delay:0.3s"><span class="tile-label">TPS Deg</span><div class="tile-value" id="val-tps-deg">0.0</div><div class="peak-val">Max: <span id="max-tps-deg">0.0</span></div></div>
+                    <div class="tile" style="animation-delay:0.35s"><span class="tile-label">TPS Volt</span><div class="tile-value" id="val-tps-volt" style="color:var(--gray)">0.000</div><span class="unit">Volt</span></div>
+                    <div class="tile" style="animation-delay:0.4s"><span class="tile-label">Ignition</span><div class="tile-value" id="val-ign" style="color:var(--green)">0.0</div><span class="unit">deg</span></div>
+                    <div class="tile" style="animation-delay:0.5s"><span class="tile-label">Temp</span><div class="tile-value" id="val-temp" style="color:#ffa500">0</div><span class="unit">°C</span></div>
+                    <div class="tile" style="animation-delay:0.6s"><span class="tile-label">AFR</span><div class="tile-value" id="val-afr">0.0</div><span class="unit">Ratio</span></div>
+                    <div class="tile" style="animation-delay:0.7s"><span class="tile-label">O2 Sens</span><div class="tile-value" id="val-o2" style="color:var(--blue)">0.00</div><span class="unit">Volt</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- GRAPH -->
+        <div id="page-graph" class="page">
+            <div class="graph-header">
+                <div>
+                    <label style="font-size: 9px; color: var(--gray); display: block; margin-bottom: 4px; font-weight: bold;">SENSOR SELECT</label>
+                    <select id="select-sensor" onchange="resetGraphStats()">
+                        <option value="rpm">RPM (Engine)</option>
+                        <option value="o2">O2 Sensor (Volt)</option>
+                        <option value="tpsDeg">TPS (Degree)</option>
+                        <option value="ign">Ignition (Deg)</option>
+                        <option value="inj">Injection Time</option>
+                        <option value="afr">AFR Ratio</option>
+                    </select>
+                </div>
+                <div style="text-align: right;">
+                    <div style="font-size: 9px; color: var(--gray); font-weight: bold; margin-bottom: 2px;">REAL-TIME</div>
+                    <div id="g-val" style="font-size: 26px; color: white; font-family: 'Orbitron'; line-height: 1;">0</div>
+                </div>
+            </div>
+
+            <canvas id="main-graph"></canvas>
+
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <div class="tile" style="flex: 1; text-align: center;">
+                    <span class="tile-label" style="color: var(--red);">MAX PEAK</span>
+                    <div id="g-max" style="font-family: 'Orbitron'; font-size: 18px;">0</div>
+                </div>
+                <div class="tile" style="flex: 1; text-align: center;">
+                    <span class="tile-label" style="color: var(--green);">MIN PEAK</span>
+                    <div id="g-min" style="font-family: 'Orbitron'; font-size: 18px;">0</div>
+                </div>
+            </div>
+
+            <div class="actions" style="flex-direction: row; margin-top: 15px; gap: 10px;">
+                <button class="btn btn-outline" onclick="resetGraphHistory()" style="flex: 1;">CLEAR</button>
+                <button class="btn btn-outline" id="btn-pause" onclick="togglePause()" style="flex: 1;">FREEZE</button>
+            </div>
+        </div>
+
+        <!-- DIAGNOSTIC -->
+        <div id="page-diag" class="page">
+            <div class="diag-content">
+                <div class="list-area">
+                    <div id="loading-overlay"><div class="spinner"></div><div style="font-family:'Orbitron';font-size:11px;color:var(--accent);letter-spacing:2px;">SCANNING ECU...</div></div>
+                    <div class="section-label">Active Diagnostic Codes</div>
+                    <div id="dtc-container">
+                        <div id="empty-msg" style="text-align:center;margin-top:60px;color:#333">
+                            <p style="font-size:50px;margin-bottom:10px;">◎</p>
+                            <p style="font-size:12px;font-family:'Orbitron';">READY TO SCAN</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="sidebar">
+                    <div class="stat-group">
+                        <div style="font-size:11px;color:var(--text-dim);font-family:'Orbitron';letter-spacing:1px;">FAULT COUNT</div>
+                        <div class="stat-main" id="total-count">00</div>
+                    </div>
+                    <div class="actions">
+                        <button class="btn btn-primary" onclick="requestScan()">START SYSTEM SCAN</button>
+                        <button class="btn btn-outline" id="btn-clear" onclick="requestClear()" disabled>ERASE ALL CODES</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <nav class="bottom-nav">
+            <a href="#" id="nav-dash" class="active" onclick="showPage('dash')">DASH</a>
+            <a href="#" id="nav-graph" onclick="showPage('graph')">GRAPH</a>
+            <a href="#" id="nav-diag" onclick="showPage('diag')">DIAG</a>
+        </nav>
+    </div>
+
+    <script>
+        // JS tetap sama dengan perbaikan kecil pada renderGraph untuk responsivitas tinggi
+        let highestRpm = 0;
+        let graphHistory = new Array(60).fill(0);
+        let isPaused = false;
+        let graphMax = -Infinity, graphMin = Infinity;
+
+        const dictionary = {
+            1: { name: "MAP Sensor", hint: "Cek soket sensor MAP atau selang vakum bocor." },
+            7: { name: "ECT / EOT Sensor", hint: "Cek kabel sensor suhu atau ketinggian air radiator." },
+            8: { name: "TP Sensor", hint: "Cek sensor posisi gas (TPS) atau kabel terkelupas." },
+            9: { name: "IAT Sensor", hint: "Cek sensor suhu udara masuk di filter udara." },
+            12: { name: "Injector Circuit", hint: "Koneksi injektor bermasalah. Cek hambatan kabel." },
+            21: { name: "O2 Sensor", hint: "Sensor oksigen bermasalah. Cek kabel area knalpot." },
+            29: { name: "IACV / FID", hint: "Cek setelan langsam atau katup kontrol udara." },
+            33: { name: "ECM / ECU Failure", hint: "Masalah internal ECU. Cek tegangan aki." },
+            52: { name: "CKP Sensor", hint: "Cek sensor spul (pulser) atau kabel kotor." },
+            54: { name: "Bank Angle", hint: "Sensor kemiringan aktif atau kabel putus." }
+        };
+
+        const gateway = `ws://${window.location.hostname || '192.168.4.1'}/ws`;
+        let websocket;
+
+        function showPage(pageId) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.remove('active'));
+            document.getElementById('page-' + pageId).classList.add('active');
+            document.getElementById('nav-' + pageId).classList.add('active');
+            if (pageId === 'graph') setTimeout(setupCanvas, 50); 
+        }
+
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                document.getElementById('intro-screen').style.opacity = '0';
+                document.getElementById('main-app').classList.add('show');
+                setTimeout(() => {
+                    document.getElementById('intro-screen').style.display = 'none';
+                    setupCanvas();
+                    initWebSocket();
+                }, 800);
+            }, 3000);
+        });
+
+        function setupCanvas() {
+            const canvas = document.getElementById('main-graph');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+        }
+
+        function initWebSocket() {
+            if (window.location.protocol === "file:") { runSimulation(); return; }
+            websocket = new WebSocket(gateway);
+            websocket.onopen = () => { updateStatus("ONLINE", "var(--green)"); };
+            websocket.onclose = () => {
+                updateStatus("OFFLINE", "var(--red)");
+                setTimeout(initWebSocket, 2000);
+            };
+            websocket.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.errors) {
+                        setTimeout(() => { hideLoading(); updateDtcUI(data.errors); }, 800);
+                    } else {
+                        updateDashboardUI(data);
+                    }
+                } catch (e) { console.error("Data error", e); }
+            };
+        }
+
+        function updateStatus(txt, color) {
+            const s = document.getElementById('status');
+            s.innerText = txt; s.style.color = color;
+        }
+
+        function updateDashboardUI(data) {
+            if(!data) return;
+            
+            safeSetText('val-rpm', data.rpm);
+            safeSetText('circle-rpm', data.rpm);
+            safeSetText('val-inj', data.inj);
+            safeSetText('val-ign', data.ign);
+            safeSetText('val-temp', data.temp);
+            safeSetText('val-afr', data.afr);
+            safeSetText('top-volt', data.volt);
+            safeSetText('val-o2', data.o2);
+
+            const tps = parseFloat(data.tpsDeg || 0).toFixed(1);
+            safeSetText('val-tps-deg', tps);
+            safeSetText('circle-tps', tps);
+            safeSetText('val-tps-volt', parseFloat(data.tpsVolt || 0).toFixed(3));
+
+            if (parseInt(data.rpm) > highestRpm) {
+                highestRpm = parseInt(data.rpm);
+                safeSetText('max-rpm', highestRpm);
+            }
+            
+            if (!isPaused) {
+                const sensorKey = document.getElementById('select-sensor').value;
+                const activeValue = parseFloat(data[sensorKey] || 0);
+                if (activeValue > graphMax) graphMax = activeValue;
+                if (activeValue < graphMin && activeValue !== 0) graphMin = activeValue;
+
+                safeSetText('g-val', activeValue);
+                safeSetText('g-max', graphMax === -Infinity ? 0 : graphMax);
+                safeSetText('g-min', graphMin === Infinity ? 0 : graphMin);
+
+                graphHistory.push(activeValue);
+                graphHistory.shift();
+                renderGraph();
+            }
+        }
+
+        function safeSetText(id, val) {
+            const el = document.getElementById(id);
+            if(el) el.innerText = val !== undefined ? val : "0";
+        }
+
+        function renderGraph() {
+            const canvas = document.getElementById('main-graph');
+            if (!canvas || canvas.offsetParent === null) return; 
+
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width / (window.devicePixelRatio || 1);
+            const h = canvas.height / (window.devicePixelRatio || 1);
+
+            ctx.clearRect(0, 0, w, h);
+            ctx.strokeStyle = "#222";
+            ctx.lineWidth = 1;
+            for(let i=1; i<4; i++) {
+                ctx.beginPath(); ctx.moveTo(0, (h/4)*i); ctx.lineTo(w, (h/4)*i); ctx.stroke();
+            }
+
+            ctx.beginPath();
+            ctx.strokeStyle = "#57e2ff"; 
+            ctx.lineWidth = 2.5;
+            ctx.lineJoin = "round";
+
+            const step = w / (graphHistory.length - 1);
+            let maxInH = Math.max(...graphHistory), minInH = Math.min(...graphHistory);
+            let range = (maxInH - minInH) || 1;
+            let localMax = maxInH + (range * 0.1), localMin = Math.max(0, minInH - (range * 0.1));
+
+            graphHistory.forEach((v, i) => {
+                const x = i * step;
+                const y = h - ((v - localMin) / (localMax - localMin || 1)) * h;
+                if(i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+        }
+
+        function togglePause() {
+            isPaused = !isPaused;
+            const btn = document.getElementById('btn-pause');
+            btn.innerText = isPaused ? "RESUME" : "FREEZE";
+            btn.style.borderColor = isPaused ? "var(--green)" : "#444";
+        }
+
+        function resetGraphHistory() { graphHistory.fill(0); resetGraphStats(); }
+        function resetGraphStats() { graphMax = -Infinity; graphMin = Infinity; }
+
+        function updateDtcUI(codes) {
+            const container = document.getElementById('dtc-container');
+            const count = document.getElementById('total-count');
+            const clearBtn = document.getElementById('btn-clear');
+            container.innerHTML = "";
+            
+            if (!codes || codes.length === 0) {
+                container.innerHTML = `<div style="text-align:center;margin-top:50px;color:var(--success)"><p style="font-size:50px">✓</p><p style="font-family:'Orbitron';font-size:12px;">SYSTEM CLEAR</p></div>`;
+                count.innerText = "00";
+                clearBtn.disabled = true; clearBtn.classList.remove('active');
+                return;
+            }
+
+            count.innerText = codes.length.toString().padStart(2, '0');
+            clearBtn.disabled = false; clearBtn.classList.add('active');
+
+            codes.forEach((code, idx) => {
+                const info = dictionary[code] || { name: "Unknown DTC", hint: "Cek kelistrikan secara manual." };
+                container.innerHTML += `
+                    <div class="dtc-item fault" style="animation-delay:${idx*0.1}s">
+                        <div class="dtc-number">${code}</div>
+                        <div class="dtc-info">
+                            <div class="dtc-name">${info.name}</div>
+                            <div class="dtc-hint"><b>Saran:</b> ${info.hint}</div>
+                        </div>
+                    </div>`;
+            });
+        }
+
+        function requestScan() {
+            showLoading();
+            if (websocket && websocket.readyState === 1) websocket.send("scan_dtc");
+            else setTimeout(() => { hideLoading(); updateDtcUI([7, 12]); }, 1500); 
+        }
+
+        function requestClear() {
+            if (confirm("Hapus semua kode kerusakan?")) {
+                if (websocket && websocket.readyState === 1) websocket.send("clear_dtc");
+                updateDtcUI([]);
+            }
+        }
+
+        function showLoading() { document.getElementById('loading-overlay').style.display = 'flex'; }
+        function hideLoading() { document.getElementById('loading-overlay').style.display = 'none'; }
+
+        function runSimulation() {
+            updateStatus("SIMULASI", "var(--blue)");
+            setInterval(() => {
+                let sim = {
+                    rpm: Math.floor(Math.random() * 120 + 1400),
+                    inj: (Math.random() * 0.3 + 2.2).toFixed(2),
+                    tpsDeg: (Math.random() * 1.5).toFixed(1),
+                    tpsVolt: (Math.random() * 0.02 + 0.510).toFixed(3),
+                    ign: (Math.random() * 1 + 12).toFixed(1),
+                    temp: 82, afr: (14.6 + Math.random() * 0.3).toFixed(1), volt: "14.2",
+                    o2: (Math.random() * 0.6 + 0.2).toFixed(2)
+                };
+                updateDashboardUI(sim);
+            }, 250); 
+        }
+    </script>
+</body>
+</html>
